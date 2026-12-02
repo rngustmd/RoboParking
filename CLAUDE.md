@@ -14,6 +14,17 @@
 | app/ | Flutter | 관제 지도·로그·통계, 입주민 요청 화면 | - |
 | config/map.json | JSON | 주차장 맵·로봇 설정 (세 프로그램이 함께 읽음) | - |
 
+## backend 패키지 구조 (com.roboparking.backend)
+| 패키지 | 내용 |
+| --- | --- |
+| domain | 엔티티와 상태 enum. 상태 변경은 엔티티 메서드로 (예: slot.park(vehicle)) |
+| repository | JpaRepository |
+| config | map.json 읽기(MapConfigLoader), CORS(WebConfig) |
+| init | 서버 시작 시 기본 데이터 생성 (DataInitializer, 이미 있으면 건너뜀) |
+| dto | 요청·응답용 record. 엔티티를 그대로 응답하지 않는다 |
+| controller | REST API |
+| service | 비즈니스 로직 (입출차 요청 처리 등, 1단계에서 추가 예정) |
+
 ## 반드시 지킬 원칙
 - 판단(배정·경로·충돌 방지·충전)은 **engine에서만** 한다. simulator는 명령대로 움직이기만 한다.
 - Flutter는 Spring만 호출한다. engine을 직접 부르지 않는다.

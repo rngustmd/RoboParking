@@ -1,5 +1,45 @@
 # 작업 기록
 
+## 2026-12-02 | 1단계: 엔티티·초기 데이터·조회 API (실행 확인 전)
+
+**한 일**
+- 엔티티 6개 (Resident, Vehicle, ParkingSlot, Robot, SimulationRun, Task)와 상태 enum 6개 작성 (docs/ERD.md 기준)
+- Repository 6개
+- MapConfigLoader: config/map.json을 읽음 (RoboParking 폴더·backend 폴더 어디서 실행해도 찾음)
+- DataInitializer: 서버 시작 시 로봇 2대, 주차면 6칸, 가상 입주민 6명·차량 6대 생성, 차량을 P1~P6에 주차. 이미 있으면 건너뜀
+- 조회 API: GET /api/map, GET /api/robots, GET /api/vehicles (응답은 DTO record)
+
+**바뀐 파일**
+- backend/.../domain/*, repository/*, config/MapConfig.java, config/MapConfigLoader.java
+- backend/.../init/DataInitializer.java, dto/*, controller/MapController·RobotController·VehicleController
+
+**문제와 해결**
+- 아직 실행 확인 전 (컴파일 에러가 나면 여기에 기록)
+- 입출차 시각은 고정값으로 넣고, 매일의 흔들림(±분)은 시뮬레이터가 붙이기로 함
+
+**다음 할 일**
+- 서버 실행 후 /api/map, /api/robots, /api/vehicles 확인
+- 입출차 요청 API (POST /api/tasks), 시뮬레이션 시작·종료 API
+
+## 2026-11-26 | 시뮬레이션 수치·ERD·API 명세 확정 (1단계 준비)
+
+**한 일**
+- map.json 수치 확정: 1칸 3초, 싣기·내리기 10초, 배터리 1칸당 1%(빈 차)·2%(차 실음), 충전 분당 5%, 최소 배터리 30%, 60배속, 입주민 6세대
+- docs/ERD.md 작성: Resident, Vehicle, ParkingSlot, Robot, SimulationRun, Task
+- docs/API.md 작성: 시뮬레이터·Spring·엔진·앱 사이 요청 흐름과 필드
+
+**바뀐 파일**
+- config/map.json, docs/ERD.md, docs/API.md, CLAUDE.md
+
+**문제와 해결**
+- 기획서의 TaskLog 테이블을 Task에 합침 (작업 1건 = 로그 1줄이라 1:1 테이블은 중복)
+- 입차 요청 두 건이 같은 칸을 잡지 않도록 ParkingSlot에 RESERVED 상태 추가
+- 엔진과 시뮬레이터 통신은 틱 방식으로 결정: 시뮬레이터가 매 틱 로봇 상태를 보내고 엔진이 명령을 돌려줌
+
+**다음 할 일**
+- Spring 엔티티·Repository 작성, 서버 시작 시 map.json으로 주차면·로봇 채우기
+- 입주민·차량 가상 데이터 생성
+
 ## 2026-11-26 | Flutter 앱 생성 및 서버 연결 화면
 
 **한 일**
