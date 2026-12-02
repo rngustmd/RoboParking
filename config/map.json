@@ -1,5 +1,5 @@
 {
-  "_comment": "주차장 맵과 로봇 설정 (초안). 좌표는 [x, y], 왼쪽 위가 [0, 0]. 수치는 1단계 전에 확정",
+  "_comment": "주차장 맵·로봇·시뮬레이션 설정. 좌표는 [x, y], 왼쪽 위가 [0, 0]. 시간 단위는 초, 배터리 단위는 %",
   "grid": { "width": 5, "height": 4 },
   "slots": [
     { "id": "P1", "pos": [0, 0] },
@@ -18,9 +18,16 @@
     "moveSecondsPerCell": 3,
     "loadSeconds": 10,
     "unloadSeconds": 10,
-    "batteryPerCell": 1,
+    "batteryPerCellEmpty": 1,
+    "batteryPerCellLoaded": 2,
     "chargePercentPerMinute": 5,
     "minBatteryForTask": 30
+  },
+  "residents": {
+    "households": 6,
+    "vehiclesPerHousehold": 1,
+    "morningExit": { "from": "07:30", "to": "08:30" },
+    "eveningEntry": { "from": "18:30", "to": "19:30" }
   },
   "simulation": {
     "timeScale": 60,
