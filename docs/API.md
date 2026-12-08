@@ -74,7 +74,7 @@ sequenceDiagram
 
 ### POST /api/simulations (시뮬레이터 → Spring)
 ```json
-요청 { "robotCount": 2, "strategy": "NEAREST", "timeScale": 60 }
+요청 { "robotCount": 2, "strategy": "NEAREST", "timeScale": 60 }   (strategy, timeScale 생략 시 map.json 값)
 응답 201 { "id": 3, "robotCount": 2, "strategy": "NEAREST", "timeScale": 60, "startedAt": "2026-11-26T13:20:00" }
 ```
 
@@ -120,6 +120,21 @@ sequenceDiagram
 | 400 | 필드 누락·형식 오류 |
 | 404 | 없는 차량·작업·실행 |
 | 409 | 상태가 맞지 않음 (주차 안 된 차 출차, 실행 중이 아닌데 요청 등) |
+
+| error 코드 | 상태 | 언제 |
+| --- | --- | --- |
+| INVALID_REQUEST | 400 | 필수 값 누락, 범위 오류 (@Valid) |
+| INVALID_JSON | 400 | JSON 형식 오류, 없는 enum 값 |
+| INVALID_TASK_TYPE | 400 | API로 CHARGE 작업 요청 |
+| TOO_MANY_ROBOTS | 400 | robotCount가 로봇 수보다 많음 |
+| VEHICLE_NOT_FOUND | 404 | 없는 차량 |
+| SIMULATION_NOT_FOUND | 404 | 없는 실행 |
+| NO_RUNNING_SIMULATION | 409 | 실행 중인 시뮬레이션 없이 작업 요청 |
+| SIMULATION_ALREADY_RUNNING | 409 | 이미 실행 중인데 시작 |
+| SIMULATION_ALREADY_ENDED | 409 | 이미 끝난 실행을 종료 |
+| TASK_ALREADY_EXISTS | 409 | 같은 실행에서 같은 차량의 작업이 아직 진행 중 |
+| VEHICLE_NOT_PARKED | 409 | 주차 중이 아닌 차를 출차 |
+| VEHICLE_NOT_OUT | 409 | 외출 중이 아닌 차를 입차 |
 
 ## 1단계에서 미루는 것
 - 시뮬레이션 제어 화면(앱에서 시작·정지): 1단계는 시뮬레이터 명령어로 시작

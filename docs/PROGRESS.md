@@ -1,6 +1,37 @@
 # 작업 기록
 
-## 2026-12-02 | 1단계: 엔티티·초기 데이터·조회 API (실행 확인 전)
+## 2026-12-08 | 1단계: 시뮬레이션 시작·종료, 입출차 요청 API
+
+**한 일**
+- POST /api/simulations (시작), POST /api/simulations/{id}/stop (종료), GET /api/simulations (목록)
+- POST /api/tasks (입차·출차 요청, WAITING으로 저장), GET /api/tasks (목록, runId·status·robotId로 거르기)
+- 공통 에러 응답: ApiException + GlobalExceptionHandler → { "error", "message" }, 400·404·409
+- Service 계층 추가: SimulationService, TaskService (규칙 검사는 전부 서비스에서)
+
+**입출차 요청 검사 규칙**
+- 실행 중인 시뮬레이션이 없으면 409 NO_RUNNING_SIMULATION
+- 없는 차량 404 VEHICLE_NOT_FOUND
+- 같은 실행에서 이 차량의 작업이 아직 안 끝났으면 409 TASK_ALREADY_EXISTS (중복 요청 방지)
+- 출차는 주차 중인 차만 (409 VEHICLE_NOT_PARKED), 출발 칸은 차가 있는 칸으로 자동 지정
+- 입차는 외출 중인 차만 (409 VEHICLE_NOT_OUT), 도착 칸은 엔진이 정하도록 비워 둠
+- 시뮬레이션은 동시에 1개만 (409 SIMULATION_ALREADY_RUNNING)
+
+**바뀐 파일**
+- backend/.../exception/*, service/*, controller/SimulationController·TaskController
+- backend/.../dto/ErrorResponse·SimulationStartRequest·SimulationResponse·TaskCreateRequest·TaskResponse
+- backend/.../repository/SimulationRunRepository·TaskRepository·ParkingSlotRepository, CLAUDE.md
+
+**문제와 해결**
+- GET /api/tasks에서 500 에러: `Name for argument of type [java.lang.Long] not specified ... '-parameters' flag` → VS Code 자바 컴파일러가 매개변수 이름을 남기지 않아 @RequestParam이 runId를 못 찾음. @RequestParam(name = "runId"), @PathVariable("id")처럼 이름을 직접 적어 해결, CLAUDE.md 규칙에 추가
+- 탈렌드에서 JSON을 주소 뒤에 붙여 보냄 → JSON은 BODY 칸에, 헤더 Content-Type: application/json
+- stop 요청 400: 주소에 {id}를 그대로 넣음 → 숫자만 (/api/simulations/1/stop)
+- 탈렌드로 14개 요청 테스트 (성공 + 일부러 실패시키는 요청) 모두 기대 결과대로 나옴
+
+**다음 할 일**
+- 관제 엔진: /runs, /tasks, /tick, 배정 A(가장 가까운 로봇), 경로 계산
+- Spring → 엔진 작업 전달, 엔진 → Spring 보고 API (/api/internal/**)
+
+## 2026-12-02 | 1단계: 엔티티·초기 데이터·조회 API
 
 **한 일**
 - 엔티티 6개 (Resident, Vehicle, ParkingSlot, Robot, SimulationRun, Task)와 상태 enum 6개 작성 (docs/ERD.md 기준)
@@ -14,11 +45,12 @@
 - backend/.../init/DataInitializer.java, dto/*, controller/MapController·RobotController·VehicleController
 
 **문제와 해결**
-- 아직 실행 확인 전 (컴파일 에러가 나면 여기에 기록)
+- 첫 실행 때 map.json 읽기에서 실패: `Cannot map null into type int ... batteryPerCellEmpty` → VS Code에 열려 있던 map.json 탭이 확정 전 초안으로 다시 저장되어 있었음. 확정 버전으로 되돌려 해결 (PROGRESS.md도 같은 이유로 두 번 되돌아갔음: 외부에서 바뀐 파일이 열린 탭에 있으면 저장하지 말고 닫기)
+- `.\gradlew bootRun`이 80% EXECUTING에서 멈춘 것처럼 보이는 건 정상 (서버가 계속 실행 중이라는 뜻)
+- 실행 확인: /api/robots (R1·R2), /api/map (P1~P6 모두 OCCUPIED), /api/vehicles (6대 PARKED, slotId P1~P6) 정상
 - 입출차 시각은 고정값으로 넣고, 매일의 흔들림(±분)은 시뮬레이터가 붙이기로 함
 
 **다음 할 일**
-- 서버 실행 후 /api/map, /api/robots, /api/vehicles 확인
 - 입출차 요청 API (POST /api/tasks), 시뮬레이션 시작·종료 API
 
 ## 2026-11-26 | 시뮬레이션 수치·ERD·API 명세 확정 (1단계 준비)

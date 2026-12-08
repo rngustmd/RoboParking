@@ -31,7 +31,8 @@
 - 맵·로봇 수치는 코드에 박지 말고 config/map.json에서 읽는다.
 - 상태값은 문자열 대신 enum을 쓴다 (예: 로봇 상태, 작업 상태).
 - 엔티티와 컬럼은 docs/ERD.md를 기준으로 한다. 바꿀 때는 ERD.md도 함께 고친다.
-- 실패 응답은 ResponseEntity로 상태 코드와 에러 메시지를 함께 보낸다.
+- 실패 응답은 ApiException을 던져서 { "error", "message" } 형식으로 보낸다 (GlobalExceptionHandler가 변환).
+- @RequestParam, @PathVariable에는 이름을 반드시 적는다. 예: @PathVariable("id"), @RequestParam(name = "runId", required = false). VS Code 자바 컴파일러는 매개변수 이름을 남기지 않아서 이름을 빼면 실행 중 에러가 난다.
 - 필드 이름은 세 프로그램이 같게 맞춘다. 새 API를 만들면 docs/API.md에 추가한다.
 - 에뮬레이터에서 Spring 주소는 http://10.0.2.2:8080 이다. 앱의 서버 주소는 app/lib/api_config.dart 한 곳에서만 관리한다.
 - 이 Flutter 버전은 `package:material_ui/material_ui.dart`를 쓴다 (`package:flutter/material.dart` 아님).
