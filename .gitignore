@@ -21,3 +21,6 @@ app/.dart_tool/
 .venv/
 *.log
 backend/bin/
+
+# 시뮬레이터 실행 로그 (CSV)
+simulator/logs/
