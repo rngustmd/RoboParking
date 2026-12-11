@@ -67,8 +67,16 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | GET | /health | 엔진 상태 | 누구나 |
 | POST | /runs | 새 실행으로 초기화 (대기열·예약 비움) | Spring |
+| GET | /state | 디버깅용: 엔진이 기억하는 로봇·작업·주차면 상태 | 누구나 |
 | POST | /tasks | 새 작업 접수 | Spring |
 | POST | /tick | 로봇 상태를 받고 이번 틱 명령을 돌려줌 | 시뮬레이터 |
+
+### POST /runs (Spring → 엔진)
+```json
+요청 { "runId": 1, "robotCount": 2, "strategy": "NEAREST", "occupiedSlots": ["P1", "P2", "P3", "P4", "P5", "P6"] }
+응답 { "runId": 1, "reset": true }
+```
+- occupiedSlots: 실행 시작 시 차가 있는 칸. 엔진은 이걸로 입차 도착 칸(빈 칸)을 고른다.
 
 ## 주요 요청·응답 예시
 
@@ -100,7 +108,9 @@ sequenceDiagram
 응답 { "commands": [ { "robotId": "R1", "action": "MOVE", "x": 2, "y": 1 },
                      { "robotId": "R2", "action": "CHARGE" } ] }
 ```
+- 응답에는 commands 와 함께 events(이번 틱에 바뀐 작업 상태: ASSIGNED, IN_PROGRESS, DONE + 결과 지표)가 들어 있다. Spring 보고 연결 전까지 확인용.
 - `action`: `MOVE`(다음 한 칸), `LOAD`, `UNLOAD`, `WAIT`, `CHARGE`, `IDLE`
+- 싣기·내리기는 각 10초 = 4틱 동안 LOAD / UNLOAD 를 보낸다 (1틱 3초 기준, 올림)
 - 다음 칸이 다른 로봇에게 예약돼 있으면 엔진은 `WAIT`을 주고 해당 작업의 대기 횟수를 1 올린다.
 
 ### PATCH /api/internal/tasks/{id} (엔진 → Spring)
