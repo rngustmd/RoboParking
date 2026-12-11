@@ -9,5 +9,6 @@ public record MapResponse(
         List<SlotResponse> slots,
         List<Position> aisles,
         Position entrance,
-        Position charger
+        Position charger,
+        Position chargerQueue
 ) {}

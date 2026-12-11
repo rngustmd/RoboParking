@@ -8,10 +8,11 @@
 ## 구조와 역할
 | 폴더 | 기술 | 역할 | 포트 |
 | --- | --- | --- | --- |
-| backend/ | Spring Boot 4.1, Java 17, JPA, MySQL | 업무 시스템: CRUD, 로그 저장, 통계, Flutter의 유일한 창구, WebSocket | 8080 |
-| engine/ | Python FastAPI | 관제 엔진(두뇌): 작업 배정, 칸 예약, 충전 판단 | 8000 |
-| simulator/ | Python | 가상 현실: 요청 발생, 로봇 이동·배터리 변화 | - |
-| app/ | Flutter | 관제 지도·로그·통계, 입주민 요청 화면 | - |
+| backend/ | Spring Boot 4.1, Java 17, JPA, MySQL | 업무 시스템: CRUD, 로그 저장, 통계, 입주민 로그인, 웹·앱의 유일한 창구 | 8080 |
+| engine/ | Python FastAPI | 관제 엔진(두뇌): 작업 배정, 경로, 칸 예약, 충전 판단. 실행: engine/start_engine.py | 8000 |
+| simulator/ | Python | 가상 현실: 시계, 입주민 요청 발생, 로봇 이동·배터리 변화. --manual 이면 앱 요청만 처리 | - |
+| web/ | React (Vite, axios) | **관제 웹 (관리자)**: 관제 지도, 로봇 상태, 작업 로그 | 5173 |
+| app/ | Flutter | **입주민 앱**: 로그인(아이디 = 호수), 내 차 상태, 출차·입차 요청, 진행 상황 | - |
 | config/map.json | JSON | 주차장 맵·로봇 설정 (세 프로그램이 함께 읽음) | - |
 
 ## backend 패키지 구조 (com.roboparking.backend)
@@ -27,7 +28,8 @@
 
 ## 반드시 지킬 원칙
 - 판단(배정·경로·충돌 방지·충전)은 **engine에서만** 한다. simulator는 명령대로 움직이기만 한다.
-- Flutter는 Spring만 호출한다. engine을 직접 부르지 않는다.
+- 웹과 앱은 Spring만 호출한다. engine을 직접 부르지 않는다.
+- 입주민 API(/api/residents/me/**)는 Authorization: Bearer {토큰} 헤더로 본인을 확인하고, 본인 차량만 요청할 수 있다.
 - 맵·로봇 수치는 코드에 박지 말고 config/map.json에서 읽는다.
 - 상태값은 문자열 대신 enum을 쓴다 (예: 로봇 상태, 작업 상태).
 - 엔티티와 컬럼은 docs/ERD.md를 기준으로 한다. 바꿀 때는 ERD.md도 함께 고친다.
@@ -40,7 +42,7 @@
 
 ## API 목록
 - 전체 명세는 docs/API.md. 새 API를 만들거나 필드를 바꾸면 API.md를 먼저 고친다.
-- Flutter는 /api/** 만, 엔진은 /api/internal/** 만 호출한다.
+- 관제 웹은 조회 API(/api/map, /api/robots, /api/simulations, /api/tasks), 입주민 앱은 /api/residents/** 만, 엔진은 /api/internal/** 만 호출한다.
 - 시뮬레이터는 Spring(/api/simulations, /api/tasks)과 엔진(/tick)만 호출한다.
 
 ## 작업 보고 규칙

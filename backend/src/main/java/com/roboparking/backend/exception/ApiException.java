@@ -27,6 +27,14 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.CONFLICT, error, message);
     }
 
+    public static ApiException unauthorized(String error, String message) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, error, message);
+    }
+
+    public static ApiException forbidden(String error, String message) {
+        return new ApiException(HttpStatus.FORBIDDEN, error, message);
+    }
+
     public static ApiException badRequest(String error, String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, error, message);
     }

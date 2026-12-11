@@ -12,6 +12,7 @@ public record MapConfig(
         List<List<Integer>> aisles,
         List<Integer> entrance,
         List<Integer> charger,
+        List<Integer> chargerQueue,
         RobotDef robot,
         ResidentsDef residents,
         SimulationDef simulation

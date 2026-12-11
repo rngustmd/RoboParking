@@ -29,6 +29,9 @@ public class SimulationRun {
 
     private LocalDateTime endedAt;
 
+    /** 엔진이 마지막으로 보고한 시뮬레이션 속 시각. 앱에서 보낸 요청의 요청 시각으로 쓴다. */
+    private LocalDateTime lastSimTime;
+
     public SimulationRun(int robotCount, AssignStrategy strategy, int timeScale) {
         this.robotCount = robotCount;
         this.strategy = strategy;
@@ -38,6 +41,10 @@ public class SimulationRun {
 
     public void end() {
         this.endedAt = LocalDateTime.now();
+    }
+
+    public void updateSimTime(LocalDateTime simTime) {
+        this.lastSimTime = simTime;
     }
 
     public boolean isRunning() {

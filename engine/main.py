@@ -48,7 +48,7 @@ class RobotState(BaseModel):
     id: str
     x: int
     y: int
-    battery: int
+    battery: float                     # 충전하면 0.25% 씩 오르므로 소수
     carrying: bool = False
 
 
@@ -90,7 +90,7 @@ def tick(req: TickRequest):
     events = engine.take_events()
     # Spring 에 보고: 작업 상태 변화 + 로봇 위치·상태 (응답에도 events 를 실어 확인용으로 보여줌)
     report_events(events)
-    report_robots(robots, commands)
+    report_robots(robots, commands, req.simTime)
     return {"commands": commands, "events": events}
 
 

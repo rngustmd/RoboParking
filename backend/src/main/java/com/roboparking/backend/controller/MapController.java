@@ -30,7 +30,8 @@ public class MapController {
                 slotRepository.findAllByOrderByIdAsc().stream().map(SlotResponse::from).toList(),
                 map.aisles().stream().map(Position::of).toList(),
                 Position.of(map.entrance()),
-                Position.of(map.charger())
+                Position.of(map.charger()),
+                map.chargerQueue() == null ? null : Position.of(map.chargerQueue())
         );
     }
 }

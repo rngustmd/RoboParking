@@ -68,7 +68,9 @@ public class TaskService {
                     vehicle.getPlateNumber() + " 차량은 외출 중이 아니라 입차할 수 없습니다 (현재 " + vehicle.getStatus() + ")");
         }
 
-        LocalDateTime requestedAt = request.requestedAt() != null ? request.requestedAt() : LocalDateTime.now();
+        // 요청 시각: 보낸 값 → 없으면 현재 시뮬레이션 시각(엔진이 보고한 값) → 그것도 없으면 지금
+        LocalDateTime requestedAt = request.requestedAt() != null ? request.requestedAt()
+                : (run.getLastSimTime() != null ? run.getLastSimTime() : LocalDateTime.now());
         Task task = taskRepository.save(new Task(run, request.type(), vehicle, slot, requestedAt));
         engineClient.sendTask(task);   // 배정은 엔진이 한다
         return TaskResponse.from(task);

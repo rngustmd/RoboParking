@@ -1,7 +1,7 @@
 """주차장 격자와 경로 계산 (BFS)
 
 map.json 의 좌표는 [x, y], 왼쪽 위가 (0, 0).
-로봇은 '통로'로만 다니고, 주차면·출입구·충전소는 출발점이나 도착점일 때만 들어갈 수 있다.
+로봇은 '통로'로만 다니고, 주차면·출입구·충전소·충전 대기칸은 출발점이나 도착점일 때만 들어갈 수 있다.
 """
 import json
 from pathlib import Path
@@ -21,6 +21,9 @@ class Grid:
         self.aisles = {tuple(p) for p in parking_map["aisles"]}
         self.entrance = tuple(parking_map["entrance"])
         self.charger = tuple(parking_map["charger"])
+        # 충전 대기칸 (충전소가 차 있을 때 순서를 기다리는 자리). 없으면 None
+        queue = parking_map.get("chargerQueue")
+        self.charger_queue = tuple(queue) if queue else None
         # 주차면 id → 좌표, 예: {"P1": (0, 0)}
         self.slots = {s["id"]: tuple(s["pos"]) for s in parking_map["slots"]}
 

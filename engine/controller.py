@@ -8,11 +8,22 @@
   출차: TO_PICKUP(차가 있는 칸으로) → LOADING → TO_DROP(출입구로) → UNLOADING → DONE
   입차: TO_PICKUP(출입구로)         → LOADING → TO_DROP(빈 칸으로)  → UNLOADING → DONE
 
-2단계에서 추가할 것: 칸 예약(충돌 방지), 교착 해소, 충전
+작업이 없는 로봇: 충전소로 복귀 (_plan_homes, _go_home)
+  - 충전소(1칸)를 맡은 로봇은 충전소로 가서 100% 까지 충전
+  - 충전소가 차 있으면 옆 대기칸으로 가서 순서를 기다림
+  - 충전소가 비면 대기칸 로봇이 충전소로 들어감
+  - 충전소 로봇이 100% 가 되고 대기칸 로봇이 SWAP_BELOW 미만이면 자리를 바꿈 (충전 교대)
+  - 충전 중이어도 배터리가 기준(minBatteryForTask) 이상이면 새 작업에 배정될 수 있음
+
+2단계에서 추가할 것: 칸 예약(충돌 방지), 교착 해소
 """
 import math
 
 from grid import Grid
+
+# 충전 교대 기준: 충전소 로봇이 100% 이고 대기칸 로봇이 이 값보다 낮으면 자리를 바꿈
+# (100 으로 두면 이동하며 조금 줄어든 배터리 때문에 둘이 계속 자리를 바꾸므로 여유를 둠)
+SWAP_BELOW = 90
 
 
 class EngineTask:
@@ -66,6 +77,7 @@ class ControlEngine:
         self.robot_task = {}       # robot_id → 맡은 task_id
         self.occupied = set(occupied_slots)   # 차가 있는 칸
         self.reserved = set()                 # 입차 도착 칸으로 잡아 둔 칸
+        self.home = {}             # robot_id → "CHARGER" | "QUEUE" (작업 없는 로봇이 돌아갈 자리)
         self.events = []           # Spring 에 보고할 변경 내용 (작업 상태 변화)
 
     def add_task(self, task_id, task_type, vehicle_id, slot_id, requested_at):
@@ -137,6 +149,7 @@ class ControlEngine:
             task.phase = "TO_PICKUP"
             task.started_at = sim_time
             self.robot_task[best_robot] = task_id
+            self.home.pop(best_robot, None)  # 작업을 맡으면 충전소·대기칸 자리를 내놓음
             self.events.append({"taskId": task_id, "status": "ASSIGNED", "robotId": best_robot,
                                 "slotId": task.slot_id, "startedAt": sim_time})
         self.waiting = still_waiting
@@ -153,12 +166,13 @@ class ControlEngine:
                                     "carrying": r.get("carrying", False)}
 
         self._assign(sim_time)
+        self._plan_homes()
 
         commands = []
         for rid in sorted(self.robots):
             task_id = self.robot_task.get(rid)
             if task_id is None:
-                commands.append({"robotId": rid, "action": "IDLE"})
+                commands.append(self._go_home(rid))
             else:
                 commands.append(self._step(rid, self.tasks[task_id], sim_time))
         return commands
@@ -206,11 +220,85 @@ class ControlEngine:
 
         return {"robotId": rid, "action": "IDLE"}
 
+    # ---------- 충전소 복귀 ----------
+
+    def _home_owner(self, spot):
+        return next((rid for rid, s in self.home.items() if s == spot), None)
+
+    def _plan_homes(self):
+        """
+        작업 없는 로봇마다 돌아갈 자리를 정한다: 충전소(CHARGER) 1칸, 대기칸(QUEUE) 1칸
+          1) 이미 그 자리에 서 있는 로봇이 우선
+          2) 충전소가 비면 대기칸에서 기다리던 로봇이 올라감
+          3) 나머지는 배터리가 낮은 로봇부터 충전소 → 대기칸 순서로 받음 (둘 다 차면 제자리 대기)
+          4) 충전 교대: 충전소 로봇이 다 찼고 대기칸 로봇이 SWAP_BELOW 미만이면 자리를 바꿈
+        """
+        free = [rid for rid in sorted(self.robots) if rid not in self.robot_task]
+        for rid in list(self.home):
+            if rid not in free:
+                del self.home[rid]
+
+        spots = {"CHARGER": self.grid.charger, "QUEUE": self.grid.charger_queue}
+        for rid in free:
+            if rid in self.home:
+                continue
+            here = (self.robots[rid]["x"], self.robots[rid]["y"])
+            for spot, cell in spots.items():
+                if cell == here and self._home_owner(spot) is None:
+                    self.home[rid] = spot
+
+        if self._home_owner("CHARGER") is None and self._home_owner("QUEUE") is not None:
+            self.home[self._home_owner("QUEUE")] = "CHARGER"
+
+        for rid in sorted((r for r in free if r not in self.home), key=lambda r: (self.robots[r]["battery"], r)):
+            if self._home_owner("CHARGER") is None:
+                self.home[rid] = "CHARGER"
+            elif self.grid.charger_queue and self._home_owner("QUEUE") is None:
+                self.home[rid] = "QUEUE"
+
+        charging, queued = self._home_owner("CHARGER"), self._home_owner("QUEUE")
+        if charging and queued:
+            c, q = self.robots[charging], self.robots[queued]
+            if ((c["x"], c["y"]) == self.grid.charger and (q["x"], q["y"]) == self.grid.charger_queue
+                    and c["battery"] >= 100 and q["battery"] < SWAP_BELOW):
+                self.home[charging], self.home[queued] = "QUEUE", "CHARGER"
+
+    def _go_home(self, rid):
+        """작업 없는 로봇의 이번 틱 행동: 자기 자리로 이동 → 충전소면 충전"""
+        spot = self.home.get(rid)
+        if spot is None:
+            return {"robotId": rid, "action": "IDLE"}
+        robot = self.robots[rid]
+        here = (robot["x"], robot["y"])
+        target = self.grid.charger if spot == "CHARGER" else self.grid.charger_queue
+
+        if here == target:
+            if spot == "CHARGER" and robot["battery"] < 100:
+                return {"robotId": rid, "action": "CHARGE"}
+            return {"robotId": rid, "action": "IDLE"}
+
+        path = self.grid.find_path(here, target)
+        if not path:
+            return {"robotId": rid, "action": "IDLE"}
+        nx, ny = path[0]
+        # 복귀 중에는 다른 로봇이 서 있는 칸으로 들어가지 않음 (비켜 줄 때까지 기다림)
+        if self._robot_at((nx, ny), rid):
+            if here == self.grid.charger:
+                # 충전 교대 중 충전소 로봇: 대기칸으로 바로 가면 마주 보고 막히므로 먼저 통로로 비켜 남
+                for cell in self.grid._neighbors(here):
+                    if cell in self.grid.aisles and not self._robot_at(cell, rid):
+                        return {"robotId": rid, "action": "MOVE", "x": cell[0], "y": cell[1]}
+            return {"robotId": rid, "action": "WAIT"}
+        return {"robotId": rid, "action": "MOVE", "x": nx, "y": ny}
+
+    def _robot_at(self, cell, except_rid):
+        return any((r["x"], r["y"]) == cell for other, r in self.robots.items() if other != except_rid)
+
     def _finish(self, rid, task, sim_time):
         task.phase = "DONE"
         task.status = "DONE"
         task.completed_at = sim_time
-        task.battery_after = self.robots[rid]["battery"]
+        task.battery_after = int(self.robots[rid]["battery"])
         if task.type == "ENTRY":
             self.reserved.discard(task.slot_id)
             self.occupied.add(task.slot_id)
@@ -233,4 +321,5 @@ class ControlEngine:
             "waiting": list(self.waiting),
             "tasks": [t.to_dict() for t in self.tasks.values()],
             "occupiedSlots": sorted(self.occupied), "reservedSlots": sorted(self.reserved),
+            "home": dict(self.home),
         }

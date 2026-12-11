@@ -35,21 +35,47 @@ sequenceDiagram
 | 메서드 | 경로 | 설명 | 호출 |
 | --- | --- | --- | --- |
 | GET | /api/health | 서버 상태 | 앱 |
-| GET | /api/map | 격자 크기, 주차면(상태 포함), 통로, 출입구, 충전소 | 앱 |
+| GET | /api/map | 격자 크기, 주차면(상태 포함), 통로, 출입구, 충전소(charger), 충전 대기칸(chargerQueue) | 웹 |
 | GET | /api/robots | 로봇 현재 상태 목록 | 앱 |
 | GET | /api/vehicles | 차량 목록 (입주민 요청 화면용) | 앱 |
 | POST | /api/tasks | 입차·출차 요청 | 시뮬레이터, 앱 |
 | GET | /api/tasks?runId=&status=&robotId= | 작업 목록 (작업 로그 화면) | 앱 |
 | POST | /api/simulations | 실행 시작 | 시뮬레이터 |
 | POST | /api/simulations/{id}/stop | 실행 종료 | 시뮬레이터 |
-| GET | /api/simulations | 실행 목록 | 앱 |
+| GET | /api/simulations | 실행 목록 (최신 먼저, 현재 시뮬레이션 시각 lastSimTime 포함) | 관제 웹 |
 | GET | /api/simulations/{id}/stats | 평균 대기·소요 시간, 로봇별 가동률 (3단계) | 앱 |
+
+### 입주민 앱 전용 (/api/residents)
+로그인 외에는 헤더 `Authorization: Bearer {token}` 필요. 토큰이 없거나 틀리면 401 `LOGIN_REQUIRED`.
+
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| POST | /api/residents/login | 로그인. 아이디 = 호수(101~601), 초기 비밀번호 1234 (BCrypt 저장) |
+| GET | /api/residents/me | 내 정보, 내 차 목록(상태, 주차 칸, 최근 작업), 운영 중 여부 |
+| POST | /api/residents/me/tasks | 내 차 출차·입차 요청. 요청 시각은 현재 시뮬레이션 시각 |
+
+```json
+POST /api/residents/login
+요청 { "loginId": "101", "password": "1234" }
+응답 { "token": "c0a8...", "residentId": 1, "name": "김민준", "unit": "101동 101호" }
+실패 401 { "error": "INVALID_LOGIN", "message": "아이디 또는 비밀번호가 맞지 않습니다" }
+
+GET /api/residents/me
+응답 { "name": "김민준", "unit": "101동 101호", "operating": true,
+       "vehicles": [ { "id": 1, "plateNumber": "12가3456", "status": "PARKED", "slotId": "P1",
+                       "lastTask": { "id": 7, "type": "EXIT", "status": "ASSIGNED", "robotId": "R2", ... } } ] }
+
+POST /api/residents/me/tasks
+요청 { "type": "EXIT", "vehicleId": 1 }
+응답 201 (작업 응답, POST /api/tasks 와 같음)
+실패 403 { "error": "NOT_YOUR_VEHICLE", "message": "본인 차량만 요청할 수 있습니다" }
+```
 
 ### 엔진 전용 (/api/internal)
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
 | PATCH | /api/internal/tasks/{id} | 작업 상태·배정 로봇·결과 지표 갱신 |
-| PUT | /api/internal/robots | 로봇 상태 일괄 갱신 (매 틱) |
+| PUT | /api/internal/robots?simTime= | 로봇 상태 일괄 갱신 (매 틱). simTime 은 실행 중인 시뮬레이션의 현재 시각으로 저장 |
 | ~~PATCH~~ | ~~/api/internal/slots/{id}~~ | 만들지 않음: 주차면 상태는 작업 보고(ASSIGNED·DONE)를 반영할 때 Spring 이 함께 바꿈 |
 
 ### WebSocket: ws://localhost:8080/ws
@@ -112,6 +138,9 @@ sequenceDiagram
 - `action`: `MOVE`(다음 한 칸), `LOAD`, `UNLOAD`, `WAIT`, `CHARGE`, `IDLE`
 - 싣기·내리기는 각 10초 = 4틱 동안 LOAD / UNLOAD 를 보낸다 (1틱 3초 기준, 올림)
 - 다음 칸이 다른 로봇에게 예약돼 있으면 엔진은 `WAIT`을 주고 해당 작업의 대기 횟수를 1 올린다.
+- `battery`는 충전하면 틱마다 0.25%씩 올라 소수가 될 수 있다. Spring 보고 때는 정수로 내림.
+- 작업이 없는 로봇은 충전소로 돌아간다: 충전소 로봇은 100%까지 `CHARGE`, 충전소가 차 있으면 충전 대기칸으로 가서 `IDLE`.
+  충전소 로봇이 100%이고 대기칸 로봇이 90% 미만이면 자리를 바꾼다 (충전 교대). 충전 중이어도 배터리 30% 이상이면 새 작업에 배정될 수 있다.
 
 ### PATCH /api/internal/tasks/{id} (엔진 → Spring)
 ```json
@@ -139,6 +168,9 @@ sequenceDiagram
 | TOO_MANY_ROBOTS | 400 | robotCount가 로봇 수보다 많음 |
 | VEHICLE_NOT_FOUND | 404 | 없는 차량 |
 | SIMULATION_NOT_FOUND | 404 | 없는 실행 |
+| INVALID_LOGIN | 401 | 아이디·비밀번호 불일치 |
+| LOGIN_REQUIRED | 401 | 토큰 없음·만료 |
+| NOT_YOUR_VEHICLE | 403 | 다른 세대 차량 요청 |
 | NO_RUNNING_SIMULATION | 409 | 실행 중인 시뮬레이션 없이 작업 요청 |
 | SIMULATION_ALREADY_RUNNING | 409 | 이미 실행 중인데 시작 |
 | SIMULATION_ALREADY_ENDED | 409 | 이미 끝난 실행을 종료 |

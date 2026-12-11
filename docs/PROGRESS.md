@@ -1,5 +1,61 @@
 # 작업 기록
 
+## 2026-12-11 | 충전소 복귀·충전 대기칸·충전 교대
+
+**한 일**
+- 작업을 마친 로봇이 제자리에 서 있던 문제 → 충전소로 복귀해서 충전하도록 바꿈
+- 충전소는 1칸 그대로 두고, 옆 (4,2) 에 충전 대기칸(chargerQueue)을 추가. 로봇 시작 위치도 충전소·대기칸으로
+- 엔진 규칙
+  - 작업 없는 로봇마다 돌아갈 자리를 정함: 그 자리에 서 있는 로봇 우선 → 충전소가 비면 대기칸 로봇이 올라감 → 나머지는 배터리 낮은 순
+  - 충전소에서는 100% 까지 CHARGE (분당 5% = 틱당 0.25%), 대기칸에서는 순서 대기
+  - 충전 교대: 충전소 로봇이 100% 이고 대기칸 로봇이 90% 미만이면 자리를 바꿈
+  - 충전 중이어도 배터리 30% 이상이면 새 작업에 배정 가능
+- Spring 지도 API 에 chargerQueue 추가, 관제 웹에 충전 대기칸·충전 중(초록) 표시
+
+**바뀐 파일**
+- config/map.json, engine/controller.py·grid.py·main.py·reporter.py, simulator/run.py
+- backend: config/MapConfig, dto/MapResponse, controller/MapController
+- web/src/components/ControlMap.jsx, web/src/App.css, docs/API.md
+
+**문제와 해결**
+- 충전이 끝난 로봇이 충전소를 계속 차지해서, 배터리가 낮은 로봇은 대기칸에서 충전을 못 함 → 충전 교대 규칙 추가
+- 교대할 때 두 로봇이 서로의 칸으로 바로 가려 하면 마주 보고 막힘 → 충전소 로봇이 먼저 통로로 비켜 났다가 대기칸으로 감
+- 교대 기준을 100% 로 두면 대기칸으로 가며 배터리가 조금 줄어 둘이 계속 자리를 바꿈 → 기준을 90% 로 여유를 둠
+- 배터리가 0.25% 씩 올라 소수가 됨 → 엔진은 소수로 받고, Spring 에는 정수로 보고
+- 확인: 엔진 단독 테스트 (출차 6건 + 입차 6건) → 12/12 완료, 로봇 겹침 0번, 교대 정상, 끝나면 둘 다 쉬는 상태로 멈춤
+
+## 2026-12-11 | 역할 분리: React 관제 웹 + Flutter 입주민 앱 (로그인)
+
+**한 일**
+- 결정: 관제 화면은 관리자용 웹(React), Flutter 앱은 차량 주인(입주민)이 입출차를 요청하는 앱으로 나눔. 실제 서비스 구조(관제실 큰 화면 / 입주민 폰)와 같게
+- Spring: 입주민 로그인 (아이디 = 호수, 비밀번호 BCrypt, spring-security-crypto 만 사용), 로그인 시 토큰 발급 → Authorization: Bearer 토큰
+  - POST /api/residents/login, GET /api/residents/me (내 차 상태 + 최근 작업 + 운영 중 여부), POST /api/residents/me/tasks (본인 차량만, 아니면 403)
+  - 엔진이 매 틱 보내는 시뮬레이션 시각을 실행에 저장(lastSimTime) → 앱 요청의 요청 시각으로 사용
+- 엔진: 로봇 보고에 simTime 포함
+- 시뮬레이터: --manual (자동 요청 없이 시계만 돌림, 앱 요청만 처리)
+- web/ (React + Vite + axios): 관제 지도(격자·주차면 상태·로봇), 로봇 배터리, 작업 로그 표 + 요약, 상단에 실행 번호·현재 시뮬레이션 시각. 0.5초/2초 폴링
+- app/ (Flutter): 로그인 화면, 내 차 화면(주차 칸, 출차·입차 버튼, 진행 상황: 배정 대기 → 로봇 배정 → 완료). 2초 폴링
+- 앱에 있던 관제 화면 파일 2개 삭제 (웹으로 옮김)
+
+**바뀐 파일**
+- backend: domain/Resident·SimulationRun, config/PasswordConfig, dto/Login*·Me*·MyVehicle*·ResidentTaskRequest·SimulationResponse, service/ResidentService·TaskService·RobotService, controller/ResidentController·InternalController, repository/Resident·Vehicle·TaskRepository, init/DataInitializer, build.gradle
+- engine/reporter.py, engine/main.py, simulator/run.py
+- web/ 전체 (새로 만듦), app/lib 전체, app/test/widget_test.dart, README.md, CLAUDE.md, docs/API.md
+
+**문제와 해결**
+- 앱 요청은 실제 시각에 들어오지만 작업 기록은 시뮬레이션 시각이라 소요 시간이 어긋남 → 엔진 보고 때 시뮬레이션 시각을 Spring 에 저장해 앱 요청의 요청 시각으로 사용
+- Spring Security 전체를 넣으면 모든 API에 로그인이 걸리므로 암호화 모듈(spring-security-crypto)만 추가
+- React 관제 웹은 작업 환경에서 npm install + vite build 로 빌드 확인
+- Spring 실행 시 `NoClassDefFoundError: PasswordEncoder`, VS Code ▷ 는 `Build failed` → 원인: 빌드 주체가 둘(Gradle / VS Code 자바 확장)인데, VS Code 가 build.gradle 변경(spring-security-crypto 추가)을 다시 불러오지 못함.
+  ① Gradle wrapper 를 신뢰하지 않은 상태라 VS Code 가 Gradle 을 실행하지 못했고 ② VS Code 가 Flutter 의 app/android 까지 Gradle 프로젝트로 잡아서 `Gradle: Build Error`(Android SDK 경로 없음)가 계속 남
+  → .vscode/settings.json 에 wrapper 체크섬 신뢰(java.imports.gradle.wrapper.checksums), build.gradle 변경 시 자동 동기화(java.configuration.updateBuildConfiguration: automatic), app·web·venv 를 자바 프로젝트에서 제외(java.import.exclusions) → Java Projects > Clean Workspace 로 다시 불러와 해결
+  → 확인: 틀린 비밀번호 401 INVALID_LOGIN, 101/1234 로그인, 토큰 없이 401 LOGIN_REQUIRED, 남의 차 요청 403 NOT_YOUR_VEHICLE
+
+**다음 할 일**
+- 실행 확인: Spring 재시작(새 의존성) → 로그인 → 앱에서 출차 요청 → 관제 웹에서 로봇 이동 확인
+- 화면 캡처 (관제 웹, 입주민 앱) → 포트폴리오
+- 2단계: 칸 예약(충돌 방지), 충전 규칙
+
 ## 2026-12-11 | 1단계: 시뮬레이터, 하루치 자동 실행 성공
 
 **한 일**

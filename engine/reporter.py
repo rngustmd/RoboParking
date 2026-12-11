@@ -34,15 +34,16 @@ def report_events(events):
             return
 
 
-def report_robots(robots, commands):
-    """robots: 시뮬레이터가 보낸 상태, commands: 이번 틱 명령"""
+def report_robots(robots, commands, sim_time=None):
+    """robots: 시뮬레이터가 보낸 상태, commands: 이번 틱 명령, sim_time: 이번 틱 시뮬레이션 시각"""
     action_by_robot = {c["robotId"]: c["action"] for c in commands}
     body = [{
-        "id": r["id"], "x": r["x"], "y": r["y"], "battery": r["battery"],
+        "id": r["id"], "x": r["x"], "y": r["y"], "battery": int(r["battery"]),
         "status": ACTION_TO_STATUS.get(action_by_robot.get(r["id"], "IDLE"), "IDLE"),
     } for r in robots]
     try:
-        res = requests.put(f"{SPRING_URL}/api/internal/robots", json=body, timeout=TIMEOUT)
+        params = {"simTime": sim_time} if sim_time else None
+        res = requests.put(f"{SPRING_URL}/api/internal/robots", json=body, params=params, timeout=TIMEOUT)
         if res.status_code >= 400:
             print(f"[보고 실패] 로봇 상태 {res.status_code} {res.text}")
     except requests.exceptions.RequestException as e:

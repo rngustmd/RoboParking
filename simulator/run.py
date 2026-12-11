@@ -13,6 +13,7 @@
     python simulator/run.py
     python simulator/run.py --robots 1 --fast      (로봇 1대, 기다리지 않고 최대한 빠르게)
     python simulator/run.py --seed 7               (다른 날 패턴)
+    python simulator/run.py --manual               (자동 요청 없이 시계만 돌림: 입주민 앱에서 직접 요청, Ctrl+C 로 종료)
 """
 import argparse
 import csv
@@ -44,6 +45,8 @@ def parse_args(parking_map):
     p.add_argument("--seed", type=int, default=42, help="출퇴근 시각 흔들림의 난수 시드 (같으면 같은 하루)")
     p.add_argument("--jitter", type=int, default=10, help="출퇴근 시각 흔들림 (±분)")
     p.add_argument("--date", default=datetime.now().strftime("%Y-%m-%d"), help="시뮬레이션 날짜")
+    p.add_argument("--manual", action="store_true", help="자동 요청 없이 시계만 돌림 (입주민 앱 요청만 처리, Ctrl+C 로 종료)")
+    p.add_argument("--from-time", default="07:00", help="수동 모드 시작 시각 (기본 07:00)")
     return p.parse_args()
 
 
@@ -126,15 +129,25 @@ def main():
 
     vehicles = requests.get(f"{SPRING_URL}/api/vehicles", timeout=5).json()
     day = datetime.strptime(args.date, "%Y-%m-%d").date()
-    schedule = build_schedule(vehicles, day, args.jitter, args.seed)
-    print(f"오늘 요청 {len(schedule)}건: 첫 요청 {schedule[0][0]:%H:%M:%S}, 마지막 요청 {schedule[-1][0]:%H:%M:%S}")
+    if args.manual:
+        # 수동 모드: 자동 요청 없음. 시계만 돌리며 입주민 앱에서 온 요청을 처리한다.
+        schedule = []
+        start_time = datetime.combine(day, datetime.strptime(args.from_time, "%H:%M").time())
+        if args.fast:
+            print("수동 모드에서는 --fast 를 쓰지 않습니다 (사람이 앱에서 누를 시간이 필요)")
+            real_sleep = robot_conf["moveSecondsPerCell"] / args.speed
+        print(f"수동 모드: {start_time:%H:%M} 부터 시계를 돌립니다. 입주민 앱에서 요청해 보세요. 끝내려면 Ctrl+C")
+    else:
+        schedule = build_schedule(vehicles, day, args.jitter, args.seed)
+        start_time = schedule[0][0]
+        print(f"오늘 요청 {len(schedule)}건: 첫 요청 {schedule[0][0]:%H:%M:%S}, 마지막 요청 {schedule[-1][0]:%H:%M:%S}")
 
     # 사용할 로봇 (id 순서대로 앞에서부터 robots 대)
     robots = {}
     for r in sorted(requests.get(f"{SPRING_URL}/api/robots", timeout=5).json(), key=lambda r: r["id"])[:args.robots]:
         robots[r["id"]] = {"id": r["id"], "x": r["x"], "y": r["y"], "battery": r["battery"], "carrying": False}
 
-    clock = schedule[0][0] - tick
+    clock = start_time - tick
     next_event = 0
     stuck_ticks = 0          # 남은 작업이 있는데 로봇이 모두 쉬고 있는 틱 수
     STUCK_LIMIT = 100        # 100틱(5분) 동안 아무도 일을 못 맡으면 멈춤
@@ -183,7 +196,9 @@ def main():
                              f" (이동 {event.get('moveCells')}칸, 대기 {event.get('waitCount')}회)"))
 
             # 4) 로봇이 모두 쉬는 중이면: 끝났는지 확인하거나, 다음 요청 시각으로 건너뛰기
-            if all_idle:
+            if all_idle and args.manual:
+                pass                                     # 수동 모드: 쉬는 중에도 시계를 계속 돌림
+            elif all_idle:
                 remaining = active_task_count(run_id)
                 if remaining == 0:
                     stuck_ticks = 0
@@ -198,7 +213,7 @@ def main():
                     if stuck_ticks >= STUCK_LIMIT:
                         low = [f"{r['id']} {r['battery']:.0f}%" for r in robots.values()]
                         print(f"{clock:%H:%M:%S} 남은 작업 {remaining}건을 맡을 로봇이 없어 멈춥니다. 로봇 배터리: {', '.join(low)}")
-                        print("  (1단계에는 충전이 없어서 생길 수 있음 → 2단계 충전 규칙에서 해결)")
+                        print("  (로봇이 충전소·대기칸에 가지 못하고 막혀 있는지 확인)")
                         break
             else:
                 stuck_ticks = 0

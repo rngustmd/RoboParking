@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,7 +22,8 @@ import java.util.List;
 /**
  * 서버가 켜질 때 기본 데이터를 채운다.
  * 이미 데이터가 있으면 건너뛰므로 서버를 여러 번 켜도 중복으로 들어가지 않는다.
- * 순서: 로봇 → 주차면 → 입주민·차량 (차량을 빈 칸에 주차)
+ * 순서: 로봇 → 주차면 → 입주민·차량 (차량을 빈 칸에 주차) → 입주민 로그인 정보
+ * 입주민 앱 로그인: 아이디 = 호수 (101, 201, ... 601), 비밀번호 = 1234
  */
 @Slf4j
 @Component
@@ -37,6 +39,10 @@ public class DataInitializer implements ApplicationRunner {
     private final ParkingSlotRepository slotRepository;
     private final ResidentRepository residentRepository;
     private final VehicleRepository vehicleRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    /** 가상 입주민 공통 초기 비밀번호 (개발용) */
+    private static final String DEFAULT_PASSWORD = "1234";
 
     @Override
     @Transactional
@@ -45,6 +51,23 @@ public class DataInitializer implements ApplicationRunner {
         initRobots(map);
         initSlots(map);
         initResidentsAndVehicles(map);
+        initLogins();
+    }
+
+    /** 로그인 정보가 없는 입주민에게 아이디(호수)와 초기 비밀번호를 준다. 이미 있으면 건너뜀. */
+    private void initLogins() {
+        List<Resident> residents = residentRepository.findAllByOrderByIdAsc();
+        int created = 0;
+        for (int i = 0; i < residents.size(); i++) {
+            Resident resident = residents.get(i);
+            if (resident.getLoginId() == null) {
+                resident.setLogin((i + 1) + "01", passwordEncoder.encode(DEFAULT_PASSWORD));
+                created++;
+            }
+        }
+        if (created > 0) {
+            log.info("입주민 로그인 정보 {}명 생성 (아이디 = 호수, 비밀번호 = {})", created, DEFAULT_PASSWORD);
+        }
     }
 
     private void initRobots(MapConfig map) {
