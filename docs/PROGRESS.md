@@ -1,5 +1,30 @@
 # 작업 기록
 
+## 2026-12-11 | 1단계: Spring ↔ 관제 엔진 연결
+
+**한 일**
+- Spring → 엔진: 시뮬레이션 시작 시 POST /runs (차 있는 칸 목록 포함), 입출차 요청 시 POST /tasks (EngineClient, RestClient 사용)
+- 엔진 → Spring: 매 틱 후 작업 상태 변화를 PATCH /api/internal/tasks/{id}, 로봇 위치·상태를 PUT /api/internal/robots 로 보고 (engine/reporter.py)
+- 보고 반영 (TaskService.applyReport): 배정 로봇 기록, 입차 도착 칸 예약, 완료 시 출차는 칸 비우고 차량 OUT / 입차는 칸에 주차, 소요 시간 = 완료 - 요청
+- 실행 시작마다 주차장 초기화 (WorldResetService): 로봇 시작 위치·배터리 100%, 차량 P1~P6 → 배정 방식·로봇 대수를 같은 조건에서 비교하기 위해
+- 실행 종료 시 끝나지 않은 작업은 FAILED (사유: 시뮬레이션 종료)
+
+**바뀐 파일**
+- backend/.../client/EngineClient, controller/InternalController, service/WorldResetService·RobotService·SimulationService·TaskService
+- backend/.../domain/Task (상태 변경 메서드), dto/TaskReportRequest·RobotReportRequest, repository/TaskRepository·VehicleRepository
+- engine/reporter.py, engine/main.py
+
+**문제와 해결**
+- 엔진이나 Spring 이 꺼져 있어도 상대가 멈추지 않도록 호출 실패는 경고 로그만 남김 (1단계 기준)
+- 실행 초기화 때 칸을 비우고 다시 주차를 한 번에 하면 "차량 1대는 칸 1개" 유니크 제약에 순간적으로 걸릴 수 있어서, 먼저 비우고 DB 반영(flush) 후 다시 주차
+- 연결 테스트 (브라우저에서 시뮬레이터 역할을 대신해 /tick 반복): 실행 2 시작 → 출차 요청(12가3456, P1) → 엔진이 R2 배정 → 18틱 만에 완료
+  → Spring DB: 작업 DONE, 이동 10칸, 소요 54초, 대기 0회, 완료 배터리 84% / P1 EMPTY / 차량 OUT
+- 마지막 틱 명령이 UNLOAD 라서 완료 직후 로봇 상태가 LOADING 으로 남음 → 다음 틱에 IDLE 로 바뀌므로 정상 (시뮬레이터가 계속 틱을 보내면 해결)
+
+**다음 할 일**
+- 시뮬레이터: 시계(60배속), 입주민 출퇴근 패턴으로 요청 발생, /tick 호출, 명령대로 로봇 이동·배터리 계산
+- 앱: 관제 지도, 작업 로그 화면
+
 ## 2026-12-11 | 1단계: 관제 엔진 (경로 계산, 배정 A, 틱)
 
 **한 일**

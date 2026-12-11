@@ -4,7 +4,8 @@
     uvicorn engine.main:app --reload --port 8000
 확인: http://localhost:8000/health , API 테스트 화면: http://localhost:8000/docs
 
-판단 로직은 controller.py, 경로 계산은 grid.py 에 있다. 이 파일은 요청을 받아 넘기기만 한다.
+판단 로직은 controller.py, 경로 계산은 grid.py, Spring 보고는 reporter.py 에 있다.
+이 파일은 요청을 받아 넘기기만 한다.
 """
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 
 from controller import ControlEngine
 from grid import load_map
+from reporter import report_events, report_robots
 
 app = FastAPI(title="RoboParking Engine")
 parking_map = load_map()
@@ -85,8 +87,10 @@ def tick(req: TickRequest):
     """로봇 현재 상태를 받고, 로봇별 이번 틱 명령을 돌려준다"""
     robots = [r.model_dump() for r in req.robots]
     commands = engine.tick(req.simTime, robots)
-    # Spring 보고는 다음 단계에서 연결 (지금은 응답에 함께 실어 확인용으로 보여줌)
     events = engine.take_events()
+    # Spring 에 보고: 작업 상태 변화 + 로봇 위치·상태 (응답에도 events 를 실어 확인용으로 보여줌)
+    report_events(events)
+    report_robots(robots, commands)
     return {"commands": commands, "events": events}
 
 

@@ -5,6 +5,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
@@ -65,5 +66,44 @@ public class Task {
         this.slot = slot;
         this.requestedAt = requestedAt;
         this.status = TaskStatus.WAITING;
+    }
+
+    /** 엔진이 고른 로봇 */
+    public void assignRobot(Robot robot) {
+        this.robot = robot;
+    }
+
+    /** 입차 도착 칸 (엔진이 고름) */
+    public void assignSlot(ParkingSlot slot) {
+        this.slot = slot;
+    }
+
+    public void changeStatus(TaskStatus status) {
+        this.status = status;
+    }
+
+    public void markStarted(LocalDateTime startedAt) {
+        this.startedAt = startedAt;
+    }
+
+    /** 완료 보고: 결과 지표를 채우고, 소요 시간은 요청~완료로 계산 */
+    public void complete(LocalDateTime completedAt, Integer moveCells, Integer waitCount, Integer batteryAfter) {
+        this.status = TaskStatus.DONE;
+        this.completedAt = completedAt;
+        this.moveCells = moveCells;
+        this.waitCount = waitCount;
+        this.batteryAfter = batteryAfter;
+        if (requestedAt != null && completedAt != null) {
+            this.durationSec = (int) Duration.between(requestedAt, completedAt).getSeconds();
+        }
+    }
+
+    public void fail(String reason) {
+        this.status = TaskStatus.FAILED;
+        this.failReason = reason;
+    }
+
+    public boolean isFinished() {
+        return status == TaskStatus.DONE || status == TaskStatus.FAILED;
     }
 }

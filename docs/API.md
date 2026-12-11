@@ -50,7 +50,7 @@ sequenceDiagram
 | --- | --- | --- |
 | PATCH | /api/internal/tasks/{id} | 작업 상태·배정 로봇·결과 지표 갱신 |
 | PUT | /api/internal/robots | 로봇 상태 일괄 갱신 (매 틱) |
-| PATCH | /api/internal/slots/{id} | 주차면 상태 갱신 (예약·주차·비움) |
+| ~~PATCH~~ | ~~/api/internal/slots/{id}~~ | 만들지 않음: 주차면 상태는 작업 보고(ASSIGNED·DONE)를 반영할 때 Spring 이 함께 바꿈 |
 
 ### WebSocket: ws://localhost:8080/ws
 서버가 앱으로만 보낸다. `type`으로 구분.
