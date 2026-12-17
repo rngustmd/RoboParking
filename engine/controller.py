@@ -1,7 +1,10 @@
-"""관제 엔진의 판단 로직 (1단계)
+"""관제 엔진의 판단 로직
 
 - 작업 접수: 입차(ENTRY)·출차(EXIT) 작업을 대기열에 넣는다
-- 배정 A (NEAREST): 대기 작업마다 가장 가까운 빈 로봇을 고른다
+- 배정: 대기 작업마다 맡길 로봇을 고른다 (실행할 때 방식을 정함, _assign)
+    NEAREST    가까운 로봇: 작업 출발 칸까지 거리가 가장 짧은 로봇
+    BATTERY    배터리 우선: 배터리가 가장 많은 로봇 (같으면 가까운 로봇). 한 로봇만 닳는 것을 막음
+    CONGESTION 혼잡 회피: 거리 + 가는 길이 다른 로봇의 자리·예정 경로와 겹치는 칸 수 × CONGESTION_WEIGHT
 - 틱 처리: 시뮬레이터가 보낸 로봇 상태를 보고, 로봇별 이번 틱 명령을 돌려준다
 
 작업 한 건의 단계 (phase)
@@ -34,7 +37,8 @@ SWAP_BELOW = 90
 
 DETOUR_AFTER = 2   # 이만큼(틱) 막혀 있으면 우선순위 낮은 로봇이 돌아감 (2틱 = 6초)
 STUCK_AFTER = 4    # 이만큼 막혀 있으면 우선순위가 높아도 비켜 남 (서로 기다리기만 하는 교착 방지)
-DETOUR_TICKS = 3   # 돌아가기 시작하면 이만큼 동안 다른 로봇이 있는 칸을 피해서 경로를 짬
+DETOUR_TICKS = 3
+CONGESTION_WEIGHT = 3  # 혼잡 회피: 다른 로봇과 겹치는 칸 하나를 몇 칸 더 먼 것으로 칠지   # 돌아가기 시작하면 이만큼 동안 다른 로봇이 있는 칸을 피해서 경로를 짬
 
 
 class EngineTask:
@@ -128,10 +132,33 @@ class ControlEngine:
         return [rid for rid in sorted(self.robots)
                 if rid not in self.robot_task and self.robots[rid]["battery"] >= self.min_battery]
 
+    def _score(self, rid, task):
+        """배정 점수 (작을수록 먼저 맡김). 갈 수 없으면 None"""
+        here = self._here(rid)
+        pickup, drop = self._pickup_cell(task), self._drop_cell(task)
+        to_pickup = self.grid.find_path(here, pickup)
+        if to_pickup is None:
+            return None
+        dist = len(to_pickup)
+        if self.strategy == "BATTERY":
+            return (-self.robots[rid]["battery"], dist)
+        if self.strategy == "CONGESTION":
+            # 이 로봇이 지나갈 칸 (출발 칸까지 + 싣고 내릴 칸까지)
+            route = set(to_pickup) | set(self.grid.find_path(pickup, drop) or [])
+            # 다른 로봇이 서 있거나 지나갈 예정인 칸
+            busy = set()
+            for other in self.robots:
+                if other != rid:
+                    busy.add(self._here(other))
+                    if other in self.robot_task:
+                        busy |= self._planned_path(other)
+            overlap = len(route & busy)
+            return (dist + CONGESTION_WEIGHT * overlap, dist)
+        return (dist,)                       # NEAREST
+
     def _assign(self, sim_time):
         """
-        배정 A (NEAREST): 대기 작업을 들어온 순서대로 보면서,
-        놀고 있는 로봇 중 작업 출발 칸까지 BFS 거리가 가장 짧은 로봇에게 맡긴다.
+        대기 작업을 들어온 순서대로 보면서, 놀고 있는 로봇 중 점수(_score)가 가장 좋은 로봇에게 맡긴다.
         """
         still_waiting = []
         for task_id in self.waiting:
@@ -145,13 +172,11 @@ class ControlEngine:
                 task.slot_id = slot_id
                 self.reserved.add(slot_id)
 
-            pickup = self._pickup_cell(task)
-            best_robot, best_dist = None, None
+            best_robot, best_score = None, None
             for rid in self._idle_robots():
-                robot = self.robots[rid]
-                dist = self.grid.distance((robot["x"], robot["y"]), pickup)
-                if dist is not None and (best_dist is None or dist < best_dist):
-                    best_robot, best_dist = rid, dist
+                score = self._score(rid, task)
+                if score is not None and (best_score is None or score < best_score):
+                    best_robot, best_score = rid, score
 
             if best_robot is None:           # 쉬는 로봇이 없으면 대기
                 still_waiting.append(task_id)

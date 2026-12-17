@@ -1,5 +1,22 @@
 # 작업 기록
 
+## 2026-12-17 | 3단계: 배정 방식 비교 실험
+
+**한 일**
+- 엔진: 배정 방식 3개 (_score) — NEAREST(가까운 로봇), BATTERY(배터리 우선), CONGESTION(혼잡 회피: 거리 + 다른 로봇과 겹치는 칸 × 3)
+  - 시뮬레이터에서 `--strategy BATTERY` 처럼 고르면 Spring → 엔진으로 전달됨
+- simulator/experiment.py: Spring 없이 엔진만 돌려 1,800번 비교 (방식 3 × 로봇 1·2대 × 상황 3 × 100일), CSV·그래프 저장
+- 결과 정리: docs/EXPERIMENT.md
+
+**결과 요약**
+- 로봇 2대는 1대보다 요청이 몰릴 때 평균 소요 56%(몰림)·51%(동시) 감소
+- 배터리 우선: 평균 소요 약 4% 늘지만 하루 최저 배터리 평소 41% → 52%, 몰림 24% → 31%
+- 혼잡 회피: 로봇 2대에서는 고를 기회가 거의 없어 가까운 로봇과 같음 (큰 주차장에서 다시 비교할 대상)
+- 1,800번 모두 충돌 0, 전부 완료
+
+**바뀐 파일**
+- engine/controller.py, simulator/experiment.py (새로 만듦), simulator/results/, docs/EXPERIMENT.md, docs/images/exp_*.png
+
 ## 2026-12-17 | 충돌 방지: 앞 칸 감지·양보·우회, 통로 2차선
 
 **한 일**
