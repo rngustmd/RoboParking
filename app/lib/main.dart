@@ -15,6 +15,7 @@ class RoboParkingApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'RoboParking',
+      debugShowCheckedModeBanner: false, // 오른쪽 위 DEBUG 띠 숨김
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo)),
       home: const LoginScreen(),
     );

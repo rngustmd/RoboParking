@@ -48,11 +48,15 @@ public class ResidentService {
 
     public MeResponse me(String authorization) {
         Resident resident = authenticate(authorization);
+        // 최근 요청은 가장 최근 실행의 작업만 보여 준다 (지난 실행 기록이 남아 헷갈리지 않게)
+        Long latestRunId = runRepository.findAllByOrderByIdDesc().stream().findFirst().map(r -> r.getId()).orElse(null);
         List<MyVehicleResponse> vehicles = vehicleRepository.findByResidentOrderByIdAsc(resident).stream()
                 .map(v -> new MyVehicleResponse(
                         v.getId(), v.getPlateNumber(), v.getStatus(),
                         slotRepository.findByVehicle(v).map(s -> s.getId()).orElse(null),
-                        taskRepository.findFirstByVehicleOrderByIdDesc(v).map(TaskResponse::from).orElse(null)))
+                        taskRepository.findFirstByVehicleOrderByIdDesc(v)
+                                .filter(t -> t.getRun() != null && t.getRun().getId().equals(latestRunId))
+                                .map(TaskResponse::from).orElse(null)))
                 .toList();
         boolean operating = runRepository.findFirstByEndedAtIsNullOrderByIdDesc().isPresent();
         return new MeResponse(resident.getName(), resident.getUnit(), vehicles, operating);
