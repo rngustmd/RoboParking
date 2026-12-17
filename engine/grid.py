@@ -27,8 +27,10 @@ class Grid:
         # 주차면 id → 좌표, 예: {"P1": (0, 0)}
         self.slots = {s["id"]: tuple(s["pos"]) for s in parking_map["slots"]}
 
-    def _can_enter(self, cell, start, goal):
-        """이 칸에 들어갈 수 있는가: 통로이거나, 출발점·도착점이면 가능"""
+    def _can_enter(self, cell, start, goal, avoid=()):
+        """이 칸에 들어갈 수 있는가: 통로이거나, 출발점·도착점이면 가능. avoid 에 든 칸(다른 로봇 자리)은 피함"""
+        if cell in avoid:
+            return False
         return cell in self.aisles or cell == start or cell == goal
 
     def _neighbors(self, cell):
@@ -38,10 +40,11 @@ class Grid:
             if 0 <= nx < self.width and 0 <= ny < self.height:
                 yield (nx, ny)
 
-    def find_path(self, start, goal):
+    def find_path(self, start, goal, avoid=()):
         """
         BFS(너비 우선 탐색)로 start → goal 최단 경로를 찾는다.
         반환: start 다음 칸부터 goal 까지의 칸 목록 (start == goal 이면 빈 목록), 길이 없으면 None
+        avoid: 지나가지 않을 칸 (막힌 로봇을 피해 돌아갈 때 다른 로봇이 있는 칸을 넣음)
 
         원리: 출발 칸에서 한 걸음에 갈 수 있는 칸, 두 걸음에 갈 수 있는 칸... 순서로 넓혀 간다.
         모든 칸의 이동 비용이 같으므로, goal 에 처음 닿은 순간의 경로가 최단 경로다.
@@ -60,7 +63,7 @@ class Grid:
             if current == goal:
                 break
             for nxt in self._neighbors(current):
-                if nxt not in came_from and self._can_enter(nxt, start, goal):
+                if nxt not in came_from and self._can_enter(nxt, start, goal, avoid):
                     came_from[nxt] = current
                     queue.append(nxt)
 

@@ -15,7 +15,14 @@
   - 충전소 로봇이 100% 가 되고 대기칸 로봇이 SWAP_BELOW 미만이면 자리를 바꿈 (충전 교대)
   - 충전 중이어도 배터리가 기준(minBatteryForTask) 이상이면 새 작업에 배정될 수 있음
 
-2단계에서 추가할 것: 칸 예약(충돌 방지), 교착 해소
+충돌 방지 (_move): 로봇이 앞 칸을 보고 움직인다 (로봇청소기·물류 AGV 의 장애물 감지와 같은 방식)
+  - 앞 칸에 다른 로봇이 있거나, 이번 틱에 다른 로봇이 들어가기로 한 칸이면 멈춤 (대기 횟수 +1)
+  - 상대가 비키면 그대로 진행
+  - DETOUR_AFTER 틱 넘게 막혀 있으면 다른 로봇이 있는 칸을 피해서 경로를 다시 짜고 돌아감 (통로 2차선)
+  - 양보 규칙: 우선순위가 낮은 로봇이 먼저 돌아감
+    (막다른 칸에서 나가는 로봇 > 차 싣고 있는 로봇 > 빈 로봇 > 복귀 중인 로봇, 같으면 먼저 요청된 작업)
+    우선순위가 높은 로봇도 STUCK_AFTER 틱 넘게 막히면 비켜 남 (교착 방지)
+  - 매 틱 우선순위 순서로 명령을 정하므로, 두 로봇이 같은 칸에 들어가거나 서로 자리를 바꾸는 일이 없다
 """
 import math
 
@@ -24,6 +31,10 @@ from grid import Grid
 # 충전 교대 기준: 충전소 로봇이 100% 이고 대기칸 로봇이 이 값보다 낮으면 자리를 바꿈
 # (100 으로 두면 이동하며 조금 줄어든 배터리 때문에 둘이 계속 자리를 바꾸므로 여유를 둠)
 SWAP_BELOW = 90
+
+DETOUR_AFTER = 2   # 이만큼(틱) 막혀 있으면 우선순위 낮은 로봇이 돌아감 (2틱 = 6초)
+STUCK_AFTER = 4    # 이만큼 막혀 있으면 우선순위가 높아도 비켜 남 (서로 기다리기만 하는 교착 방지)
+DETOUR_TICKS = 3   # 돌아가기 시작하면 이만큼 동안 다른 로봇이 있는 칸을 피해서 경로를 짬
 
 
 class EngineTask:
@@ -78,6 +89,8 @@ class ControlEngine:
         self.occupied = set(occupied_slots)   # 차가 있는 칸
         self.reserved = set()                 # 입차 도착 칸으로 잡아 둔 칸
         self.home = {}             # robot_id → "CHARGER" | "QUEUE" (작업 없는 로봇이 돌아갈 자리)
+        self.motion = {}           # robot_id → {"blocked": 막힌 틱 수, "detour": 우회 남은 틱 수}
+        self.claimed = {}          # 이번 틱에 로봇이 들어가기로 한 칸 → robot_id
         self.events = []           # Spring 에 보고할 변경 내용 (작업 상태 변화)
 
     def add_task(self, task_id, task_type, vehicle_id, slot_id, requested_at):
@@ -168,14 +181,128 @@ class ControlEngine:
         self._assign(sim_time)
         self._plan_homes()
 
-        commands = []
-        for rid in sorted(self.robots):
+        # 우선순위가 높은 로봇부터 명령을 정한다 (먼저 정한 로봇이 칸을 먼저 차지)
+        self.claimed = {}
+        by_robot = {}
+        for rid in sorted(self.robots, key=self._priority):
             task_id = self.robot_task.get(rid)
             if task_id is None:
-                commands.append(self._go_home(rid))
+                by_robot[rid] = self._go_home(rid)
             else:
-                commands.append(self._step(rid, self.tasks[task_id], sim_time))
-        return commands
+                by_robot[rid] = self._step(rid, self.tasks[task_id], sim_time)
+        return [by_robot[rid] for rid in sorted(self.robots)]
+
+    # ---------- 충돌 방지 ----------
+
+    def _priority(self, rid):
+        """
+        작을수록 먼저.
+          1) 막다른 칸(주차면·출입구·충전소 등 통로가 아닌 칸)에서 나가는 로봇이 먼저 (엘리베이터: 내리는 사람 먼저)
+             막다른 칸은 나갈 길이 한쪽뿐이라, 앞을 막은 로봇이 비켜 주지 않으면 서로 영원히 기다리게 됨
+          2) 차 싣고 있는 로봇 → 빈 로봇(작업 중) → 복귀 중인 로봇
+          3) 같으면 먼저 요청된 작업
+        """
+        dead_end = 0 if self._here(rid) not in self.grid.aisles else 1
+        task_id = self.robot_task.get(rid)
+        if task_id is None:
+            return (dead_end, 2, 0, rid)
+        return (dead_end, 0 if self.robots[rid]["carrying"] else 1, task_id, rid)
+
+    def _here(self, rid):
+        return (self.robots[rid]["x"], self.robots[rid]["y"])
+
+    def _others(self, rid):
+        """다른 로봇이 지금 서 있는 칸 + 이번 틱에 들어가기로 한 칸"""
+        cells = {self._here(other) for other in self.robots if other != rid}
+        return cells | set(self.claimed)
+
+    def _who_at(self, cell, rid):
+        for other in self.robots:
+            if other != rid and self._here(other) == cell:
+                return other
+        return self.claimed.get(cell)
+
+    def _move(self, rid, target, task=None):
+        """
+        target 쪽으로 한 칸 움직이는 명령. 앞 칸이 막혀 있으면 멈추거나 돌아간다.
+        반환: MOVE 또는 WAIT 명령
+        """
+        here = self._here(rid)
+        state = self.motion.setdefault(rid, {"blocked": 0, "detour": 0})
+        others = self._others(rid)
+
+        path = None
+        if state["detour"] > 0:                  # 우회 중: 다른 로봇이 있는 칸을 피한 경로
+            path = self.grid.find_path(here, target, avoid=others - {target})
+        if not path:
+            path = self.grid.find_path(here, target)
+        if not path:
+            if task:
+                task.wait_count += 1
+            return {"robotId": rid, "action": "WAIT"}
+
+        nxt = path[0]
+        if nxt not in others:                    # 앞 칸이 비어 있음 → 진행
+            return self._go(rid, nxt, state, task, detour=False)
+
+        # 앞 칸에 로봇이 있음 → 멈춤
+        state["blocked"] += 1
+        if task:
+            task.wait_count += 1
+        blocker = self._who_at(nxt, rid)
+        lower = blocker is not None and self._priority(blocker) < self._priority(rid)
+        if (lower and state["blocked"] >= DETOUR_AFTER) or state["blocked"] >= STUCK_AFTER:
+            # 돌아가기: 다른 로봇 자리와, 앞을 막은 로봇이 갈 길까지 피해서 경로를 다시 짬
+            their_path = self._planned_path(blocker) if blocker else set()
+            step = None
+            for avoid in (others | their_path, others):
+                alt = self.grid.find_path(here, target, avoid=avoid - {target})
+                if alt and alt[0] not in others:
+                    step = alt[0]
+                    break
+            if step is None:
+                # 돌아갈 길이 없으면 옆 통로 칸으로 비켜 남 (상대가 갈 길이 아닌 칸 먼저)
+                free = [c for c in self.grid._neighbors(here) if c in self.grid.aisles and c not in others]
+                free.sort(key=lambda c: c in their_path)
+                step = free[0] if free else None
+            if step is not None:
+                return self._go(rid, step, state, task, detour=True)
+        return {"robotId": rid, "action": "WAIT"}
+
+    def _target_of(self, rid):
+        """로봇이 지금 가려는 칸 (작업 중이면 싣거나 내릴 칸, 아니면 충전소·대기칸)"""
+        task_id = self.robot_task.get(rid)
+        if task_id is not None:
+            task = self.tasks[task_id]
+            if task.phase == "TO_PICKUP":
+                return self._pickup_cell(task)
+            if task.phase == "TO_DROP":
+                return self._drop_cell(task)
+            return None
+        spot = self.home.get(rid)
+        if spot == "CHARGER":
+            return self.grid.charger
+        if spot == "QUEUE":
+            return self.grid.charger_queue
+        return None
+
+    def _planned_path(self, rid):
+        """다른 로봇이 앞으로 지나갈 칸들 (비켜 줄 때 그 길을 막지 않으려고 사용)"""
+        target = self._target_of(rid)
+        if target is None:
+            return set()
+        return set(self.grid.find_path(self._here(rid), target) or [])
+
+    def _go(self, rid, cell, state, task, detour):
+        self.claimed[cell] = rid
+        state["blocked"] = 0
+        state["detour"] = DETOUR_TICKS if detour else max(0, state["detour"] - 1)
+        if task:
+            task.move_cells += 1
+        cmd = {"robotId": rid, "action": "MOVE", "x": cell[0], "y": cell[1]}
+        if detour:
+            cmd["detour"] = True              # 막혀서 돌아가는 이동 (확인용 표시)
+        return cmd
 
     def _step(self, rid, task, sim_time):
         """로봇 한 대의 이번 틱 행동을 정한다"""
@@ -196,13 +323,7 @@ class ControlEngine:
                 task.status = "IN_PROGRESS"
                 self.events.append({"taskId": task.task_id, "status": "IN_PROGRESS"})
 
-            path = self.grid.find_path(here, target)
-            if not path:
-                task.wait_count += 1
-                return {"robotId": rid, "action": "WAIT"}
-            task.move_cells += 1
-            nx, ny = path[0]
-            return {"robotId": rid, "action": "MOVE", "x": nx, "y": ny}
+            return self._move(rid, target, task)
 
         if task.phase == "LOADING":
             task.remaining_ticks -= 1
@@ -277,22 +398,10 @@ class ControlEngine:
                 return {"robotId": rid, "action": "CHARGE"}
             return {"robotId": rid, "action": "IDLE"}
 
-        path = self.grid.find_path(here, target)
-        if not path:
+        if self.grid.find_path(here, target) is None:
             return {"robotId": rid, "action": "IDLE"}
-        nx, ny = path[0]
-        # 복귀 중에는 다른 로봇이 서 있는 칸으로 들어가지 않음 (비켜 줄 때까지 기다림)
-        if self._robot_at((nx, ny), rid):
-            if here == self.grid.charger:
-                # 충전 교대 중 충전소 로봇: 대기칸으로 바로 가면 마주 보고 막히므로 먼저 통로로 비켜 남
-                for cell in self.grid._neighbors(here):
-                    if cell in self.grid.aisles and not self._robot_at(cell, rid):
-                        return {"robotId": rid, "action": "MOVE", "x": cell[0], "y": cell[1]}
-            return {"robotId": rid, "action": "WAIT"}
-        return {"robotId": rid, "action": "MOVE", "x": nx, "y": ny}
-
-    def _robot_at(self, cell, except_rid):
-        return any((r["x"], r["y"]) == cell for other, r in self.robots.items() if other != except_rid)
+        # 충전 교대처럼 서로의 칸으로 가야 할 때도 _move 의 양보 규칙으로 한쪽이 통로로 비켜 난다
+        return self._move(rid, target)
 
     def _finish(self, rid, task, sim_time):
         task.phase = "DONE"

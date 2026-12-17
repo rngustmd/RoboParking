@@ -85,6 +85,13 @@ public class DataInitializer implements ApplicationRunner {
 
     private void initSlots(MapConfig map) {
         if (slotRepository.count() > 0) {
+            // 이미 있으면 좌표만 map.json 에 맞춘다 (맵 구조를 바꿨을 때 DB 에도 반영)
+            List<ParkingSlot> slots = slotRepository.findAllByOrderByIdAsc();
+            for (MapConfig.SlotDef def : map.slots()) {
+                slots.stream().filter(s -> s.getId().equals(def.id())).findFirst()
+                        .ifPresent(s -> s.moveTo(def.pos().get(0), def.pos().get(1)));
+            }
+            slotRepository.saveAll(slots);
             return;
         }
         for (MapConfig.SlotDef def : map.slots()) {

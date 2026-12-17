@@ -12,6 +12,10 @@
     trouble_01_같은칸_직전.png / trouble_02_같은칸_충돌.png   두 로봇이 같은 칸에 들어감
     trouble_03_마주봄_직전.png / trouble_04_마주봄_통과.png   마주 오던 두 로봇이 서로를 뚫고 지나감
     collision_log.txt        충돌 순간의 로봇 위치·명령 기록
+  [트러블슈팅 해결 후] 같은 상황을 앞 칸 감지·양보·우회(통로 2차선)로 처리한 모습
+    trouble_05_해결_같은칸_멈춤.png / trouble_06_해결_같은칸_우회.png
+    trouble_07_해결_마주봄_멈춤.png / trouble_08_해결_마주봄_우회.png
+    (충돌이 재현되면 01~04 를, 재현되지 않으면 05~08 을 찍는다. 01~04 는 해결 전 기록이라 덮어쓰지 않음)
   [--app 을 붙이면] 입주민 앱 (안드로이드 에뮬레이터 화면을 adb 로 캡처)
     app_01_로그인.png, app_02_내차.png, app_03_출차진행.png, app_04_출차완료.png
 
@@ -223,15 +227,33 @@ def scene_normal(cam, use_app):
     sim.stop()
 
 
-def scene_collision(cam, kind, slot_a, slot_b, delay, file_before, file_after, log):
+def scene_collision(cam, kind, slot_a, slot_b, delay, file_before, file_after, log, file_wait=None, file_detour=None):
     title = "같은 칸 충돌" if kind == "SAME" else "마주 보고 통과"
     sim = Sim(f"트러블슈팅: {title}")
     sim.request_exit(slot_a)
     start = sim.t
+    shot_wait = False
+    detour_at = None
     for _ in range(200):
         if sim.t - start == delay:
             sim.request_exit(slot_b)
         commands = sim.get_commands()
+        # 해결 후 장면: 앞 칸이 막혀 멈춘 순간, 돌아간 뒤 두 로봇이 비켜 지나가는 순간
+        if file_wait and not shot_wait and any(c["action"] == "WAIT" for c in commands) and sim.t - start >= delay:
+            cam.web(file_wait)
+            shot_wait = True
+            log.append(f"[{title} → 해결] {sim.t - start}틱: " + ", ".join(
+                f"{c['robotId']} {sim.positions()[c['robotId']]} {c['action']}" for c in commands) + " (앞 칸에 로봇이 있어 멈춤)")
+        if file_detour and detour_at is None and any(c.get("detour") for c in commands):
+            detour_at = sim.t
+            d = next(c for c in commands if c.get("detour"))
+            log.append(f"[{title} → 해결] {sim.t - start}틱: {d['robotId']} 이 ({d['x']}, {d['y']}) 로 비켜서 돌아감")
+        if detour_at is not None and sim.t - detour_at == 2:
+            cam.web(file_detour)
+            log.append(f"[{title} → 해결] 충돌 없이 지나감")
+            print(f"  {title}: 충돌 없음 (멈춤 → 우회)")
+            sim.stop()
+            return
         now, nxt = sim.positions(), sim.predict(commands)
         a, b = sorted(nxt)
         hit = (nxt[a] == nxt[b]) if kind == "SAME" else (nxt[a] == now[b] and nxt[b] == now[a] and now[a] != now[b])
@@ -248,7 +270,7 @@ def scene_collision(cam, kind, slot_a, slot_b, delay, file_before, file_after, l
             break
         sim.apply(commands)
     else:
-        print(f"  {title} 이 재현되지 않았습니다 (이미 칸 예약이 들어갔다면 정상)")
+        print(f"  {title}: 재현되지 않음")
         log.append(f"[{title}] 재현 안 됨")
     sim.stop()
 
@@ -270,8 +292,10 @@ def main():
     with sync_playwright() as pw:
         cam = Camera(pw, args.app)
         scene_normal(cam, args.app)
-        scene_collision(cam, "SAME", "P3", "P1", 6, "trouble_01_같은칸_직전.png", "trouble_02_같은칸_충돌.png", log)
-        scene_collision(cam, "SWAP", "P3", "P1", 7, "trouble_03_마주봄_직전.png", "trouble_04_마주봄_통과.png", log)
+        scene_collision(cam, "SAME", "P3", "P1", 6, "trouble_01_같은칸_직전.png", "trouble_02_같은칸_충돌.png", log,
+                        "trouble_05_해결_같은칸_멈춤.png", "trouble_06_해결_같은칸_우회.png")
+        scene_collision(cam, "SWAP", "P3", "P1", 7, "trouble_03_마주봄_직전.png", "trouble_04_마주봄_통과.png", log,
+                        "trouble_07_해결_마주봄_멈춤.png", "trouble_08_해결_마주봄_우회.png")
         cam.browser.close()
 
     (OUT / "collision_log.txt").write_text("\n".join(log) + "\n", encoding="utf-8")

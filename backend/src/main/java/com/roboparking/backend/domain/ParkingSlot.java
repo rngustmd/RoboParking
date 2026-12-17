@@ -33,6 +33,12 @@ public class ParkingSlot {
         this.status = SlotStatus.EMPTY;
     }
 
+    /** 칸 위치를 바꾼다 (map.json 의 맵 구조가 바뀌었을 때). */
+    public void moveTo(int posX, int posY) {
+        this.posX = posX;
+        this.posY = posY;
+    }
+
     /** 차량을 이 칸에 주차한다. */
     public void park(Vehicle vehicle) {
         this.vehicle = vehicle;
